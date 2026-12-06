@@ -56,7 +56,7 @@ system:
 Robonix 当前提供以下两个 verifier：
 
 - [Scene Verifier](https://github.com/syswonder/robonix/tree/62afaf6cfc6a40b0cfec62acc0d09537bcecfd86/services/verifiers/scene_verifier) 验证 `map` 坐标系中的平面导航结果。规则需要提供 `verifier_args.scene_provider_id`；距离、朝向和观察超时可在服务配置中调整。
-- [VLM Verifier](https://github.com/syswonder/robonix/tree/62afaf6cfc6a40b0cfec62acc0d09537bcecfd86/services/verifiers/vlm_verifier) 验证能通过 RGB 图像观察的抓取、放置等结果。规则需要提供 `verifier_args.camera_provider_id`，服务配置需要提供 VLM 地址、凭据和模型 ID。
+- [VLM Verifier](https://github.com/syswonder/robonix/tree/62afaf6cfc6a40b0cfec62acc0d09537bcecfd86/services/verifiers/vlm_verifier) 验证能通过 RGB 图像观察的抓取、放置等结果。规则需要提供 `verifier_args.camera_provider_id`，服务配置提供 VLM 地址、凭据和模型 ID，或通过模型目录解析；`vlm.mode: jev` 时使用 OpenRouter Decisions 的 Jev。
 
 使用 VLM Verifier 时，把 `verifier_provider_id` 改成 `vlm_verifier`，并在 `service` 中配置该软件包：
 
@@ -71,7 +71,9 @@ service:
         model: ${VERIFY_VLM_MODEL}
 ```
 
-`VERIFY_VLM_BASE_URL`、`VERIFY_VLM_API_KEY` 和 `VERIFY_VLM_MODEL` 分别表示 VLM 服务地址、凭据和模型 ID。再把规则的 `verifier_args` 设置为 `camera_provider_id: CAMERA_PROVIDER_ID`；`CAMERA_PROVIDER_ID` 表示提供 `robonix/primitive/camera/rgb` 的准确能力提供方 ID。完整参数和限制以两个软件包各自的 README 为准。
+`VERIFY_VLM_BASE_URL`、`VERIFY_VLM_API_KEY` 和 `VERIFY_VLM_MODEL` 分别表示 VLM 服务地址、凭据和模型 ID。有模型目录时也可以省略三个端点字段；使用 Jev 时写 `mode: jev`，verifier 会用目录中的 `openrouter-decisions` 条目，目录写法和判定语义见[模型目录与用量记录](../architecture/llm-model-access.md#jevopenrouter-decisions)。
+
+再把规则的 `verifier_args` 设置为 `camera_provider_id: CAMERA_PROVIDER_ID`；`CAMERA_PROVIDER_ID` 表示提供 `robonix/primitive/camera/rgb` 的准确能力提供方 ID。完整参数和限制以两个软件包各自的 README 为准。
 
 ## 开发自定义 verifier
 

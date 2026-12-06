@@ -10,8 +10,11 @@ Robonix 不代理模型请求。消费者取得端点后自行连接，模型目
 
 | 组件 | 显式端点 | 目录选择 | 不完整配置 |
 |---|---|---|---|
-| Pilot | `vlm.upstream`、`vlm.api_key`、`vlm.model` 齐全 | 未写 `upstream` 但写了 `model` 时按条目 ID 选择；两者都未写时按 `ROBONIX_LLM_FEATURES` 解析；另写的 `vlm.api_key` 替换条目的密钥 | 写了 `upstream` 但缺 `model` 或 `api_key` 时报错 |
-| VLM Verifier | `vlm.base_url`、`vlm.api_key`、`vlm.model` 齐全 | 只写 `vlm.model` 时按 ID 选择；三项都未写（包括不写 `vlm` 块）时按 `vision` 解析 | 只写部分字段时报 `vlm.<field> is required`；`vlm.mode: jev` 只接受三项齐全的显式端点，不读取目录 |
+| Pilot | `vlm.upstream`、`vlm.api_key`、`vlm.model` 齐全 | 未写 `upstream` 但写了 `model` 时按条目 ID 选择，条目必须是 `openai-chat`；两者都未写时按 `ROBONIX_LLM_FEATURES` 与 `openai-chat` 解析；另写的 `vlm.api_key` 替换条目的密钥 | 写了 `upstream` 但缺 `model` 或 `api_key` 时报错 |
+| VLM Verifier（`vlm.mode: vlm`，默认） | `vlm.base_url`、`vlm.api_key`、`vlm.model` 齐全 | 只写 `vlm.model` 时按 ID 选择，条目必须是 `openai-chat`；三项都未写（包括不写 `vlm` 块）时按 `vision` 与 `openai-chat` 解析 | 只写部分字段时报 `vlm.<field> is required` |
+| VLM Verifier（`vlm.mode: jev`） | `vlm` 块中 `base_url`、`api_key`、`model` 齐全时使用显式端点 | 只写 `vlm.model` 时选择 `openrouter-decisions` 条目；没有端点字段时按 `vision` 与 `openrouter-decisions` 解析 | 只写部分字段时报 `vlm.<field> is required`；条目协议与 `mode` 不匹配时初始化失败 |
+
+目录条目有两类内置协议：`openai-chat`（默认）和 `openrouter-decisions`。解析时要求 `Requirements.protocol` 与条目的 `protocol` 完全相等，再比较特性和上下文；不指定协议的消费者默认要求 `openai-chat`，VLM Verifier 只在 `mode: jev` 时要求 `openrouter-decisions`。因此同一份目录同时放两类端点时，它们不会被其他消费者误选。
 
 下表列出仓库内置消费者写入记录的 `consumer` 和 `operation`，以及从目录解析时的要求。目录中没有满足某一行要求的条目时，`resolve_from_env` 抛出 `RuntimeError`，对应调用失败。例如目录缺少 `json_object` 条目时，memgraph 的检索会失败。
 
@@ -24,6 +27,8 @@ Robonix 不代理模型请求。消费者取得端点后自行连接，模型目
 | memgraph 观察与问答 | `memory` | `observe`、`answer` | `vision` | `256` |
 | memsearch | `memsearch` | `compact` | 无 | `1024` |
 | VLM Verifier | `vlm_verifier` | `judge` | `vision` | `0` |
+
+表中消费者都要求 `openai-chat` 协议；VLM Verifier 的 `jev` 模式改为要求 `openrouter-decisions`。
 
 启用目录后，启动器会收窄组件的环境变量。Pilot 由 `rbnx boot` 清空环境后启动，Python 消费者经 `python -m robonix_api.llm` 启动，两者只保留白名单中的变量。白名单包括 `robonix_api/llm/runtime_env.txt` 列出的运行时变量、目录中全部 `api_key_env`，以及与非空端点成对的 `VLM_API_KEY` 和 `MEMGRAPH_LLM_API_KEY`。`OPENAI_*` 和其他未列出的变量不会传入组件。
 
@@ -46,10 +51,10 @@ models:
 |---|---|---|---|
 | `id` | 是 | — | 目录内唯一的条目 ID；只写 `vlm.model` 时用它选择条目 |
 | `provider` | 是 | — | 模型厂商标识，供运维识别，不决定协议 |
-| `base_url` | 是 | — | OpenAI 兼容的接口地址（base URL）；末尾斜杠会被去掉，不要在这里写密钥 |
-| `model` | 是 | — | 请求中发送的模型名 |
+| `base_url` | 是 | — | 按协议解释的接口前缀（base URL）；末尾斜杠会被去掉，不要在这里写密钥。`openai-chat` 消费者追加 `/chat/completions`；VLM Verifier 的 `jev` 模式追加 `/decisions`，例如 `https://openrouter.ai/api/alpha` |
+| `model` | 是 | — | 请求中发送的模型名；OpenRouter Decisions 使用形如 `typesafe/jev-1.14` 的名称 |
 | `api_key_env` | 否 | 无 | 环境变量名；省略表示端点无需密钥（通常是本地服务）。设置后必须匹配 `[A-Za-z_][A-Za-z0-9_]*` |
-| `protocol` | 否 | `openai-chat` | 仓库内置消费者只实现 `openai-chat`；目录解析不按它过滤 |
+| `protocol` | 否 | `openai-chat` | 通信协议，参与解析过滤；内置值为 `openai-chat` 和 `openrouter-decisions`，必须与消费者的 `Requirements.protocol` 相同 |
 | `features` | 否 | `{}` | 布尔特性表，按 `Requirements.features` 匹配；未列出的特性按 `false` 处理 |
 | `context` | 否 | 无 | 上下文窗口（context），单位 token；解析时要求 `input_tokens + max_output_tokens` 不超过它，加载时只校验它是正整数。Pilot 未设置 `vlm.context_window_tokens` 时，以它作为上下文窗口 |
 | `latency_p95_ms` | 否 | 无 | 非负的延迟参考值（毫秒），只用于排序；缺省时排在最后 |
@@ -60,7 +65,7 @@ Python 侧加载时，`.json` 文件由标准库解析，其他后缀交给 PyYA
 
 ## 解析规则
 
-`ModelCatalog.resolve(requirements)` 先筛掉不支持所需特性的条目，再检查上下文窗口。条目的 `context` 已设置时，要求 `input_tokens + max_output_tokens` 不超过它；`context` 未设置，或者 `input_tokens` 与 `max_output_tokens` 都为 0，就跳过这项检查。
+`ModelCatalog.resolve(requirements)` 先筛掉 `protocol` 不相等或不支持所需特性的条目（`Requirements.protocol` 默认 `openai-chat`），再检查上下文窗口。条目的 `context` 已设置时，要求 `input_tokens + max_output_tokens` 不超过它；`context` 未设置，或者 `input_tokens` 与 `max_output_tokens` 都为 0，就跳过这项检查。
 
 剩下的条目按 `latency_p95_ms` 升序排列，没有该字段的排在最后；延迟相同再比较输入价格与输出价格之和；还相同就按 `id` 排序。返回值是按优先级排序的全部候选；`resolve_from_env` 只取第一个可用条目，请求失败不会自动切换到下一个。
 
@@ -70,9 +75,44 @@ Python 侧加载时，`.json` 文件由标准库解析，其他后缀交给 PyYA
 |---|---|
 | `ROBONIX_LLM_CATALOG` 未设置或为空白 | 返回 `None`，调用方继续使用原有的 `VLM_*` 或清单配置 |
 | 目录无法读取，或内容不合法 | 抛出加载错误，例如 `OSError`、`ValueError` 或 YAML 解析错误 |
-| 没有条目满足要求 | 抛出 `RuntimeError`，错误信息会列出要求的特性 |
+| 没有条目满足要求 | 抛出 `RuntimeError`，错误信息会列出要求的特性与协议 |
 | 有匹配条目，但候选条目的 `api_key_env` 变量都未设置 | 抛出 `RuntimeError`，错误信息会列出需要设置的变量 |
 | 条目无需密钥，或它的 `api_key_env` 变量已设置 | 返回第一个可用条目 |
+
+## Jev（OpenRouter Decisions）
+
+VLM Verifier 支持通过 `vlm.mode: jev` 使用 Jev 做视觉结果判断。当前实现只支持 OpenRouter 的 Decisions API，不支持 TypeSafe 官方 `/v1/systemone` 接口：请求发往 `{base_url}/decisions`，响应按 Decisions 的 `answers` 解析。
+
+在目录中加入一个 `openrouter-decisions` 条目：
+
+```yaml
+models:
+  - id: openrouter/jev-1.14
+    provider: openrouter
+    protocol: openrouter-decisions
+    base_url: https://openrouter.ai/api/alpha
+    model: typesafe/jev-1.14
+    api_key_env: OPENROUTER_API_KEY
+    features: {vision: true}
+    context: 262144
+    price_input_per_mtok: 0.042
+    price_output_per_mtok: 0
+```
+
+然后在 VLM Verifier 的 `config.vlm` 中只写 `mode: jev`（需要固定条目时再加 `model: openrouter/jev-1.14`）：
+
+```yaml
+service:
+  - name: vlm_verifier
+    path: ${ROBONIX_SOURCE_PATH}/services/verifiers/vlm_verifier
+    config:
+      vlm:
+        mode: jev
+```
+
+`ROBONIX_LLM_CATALOG` 由部署提供；启动器会按条目的 `api_key_env` 自动转发 `OPENROUTER_API_KEY`。如果不用目录，也可以在 `vlm` 块里写完整显式端点（`mode` 仍为 `jev`，`base_url` 填 OpenRouter Decisions 前缀，模型填 `typesafe/jev-1.14`），三个端点字段齐全时才生效，缺任一项会报错。
+
+`mode: jev` 不会选中 `openai-chat` 条目，其他消费者默认也不会选中 `openrouter-decisions` 条目。Jev 的 choice 结果中 `success` 表示通过，`failure` 表示拒绝，`uncertain` 视为视觉证据不足。每次判断都会在用量记录中写入 `consumer=vlm_verifier`、`operation=judge` 的一行记录。
 
 ## Python 接口
 
@@ -84,7 +124,7 @@ Python 侧加载时，`.json` 文件由标准库解析，其他后缀交给 PyYA
 | `ModelCatalog.from_dict` | `from_dict(data: dict)` | `ModelCatalog` | `ValueError` |
 | `ModelCatalog.model` | `model(model_id: str)` | `ModelSpec` | `ValueError`（未知 ID） |
 | `ModelCatalog.resolve` | `resolve(requirements: Requirements)` | `list[ModelSpec]` | — |
-| `Requirements` | `(features=(), input_tokens=0, max_output_tokens=0)` | 不可变数据类（dataclass） | — |
+| `Requirements` | `(features=(), input_tokens=0, max_output_tokens=0, protocol="openai-chat")` | 不可变数据类（dataclass） | — |
 | `Requirements.default` | `default()` | `Requirements()` | — |
 | `catalog_from_env` | `catalog_from_env()` | `ModelCatalog \| None` | 加载错误 |
 | `resolve_from_env` | `resolve_from_env(requirements, *, env="ROBONIX_LLM_CATALOG")` | `ModelSpec \| None` | `RuntimeError`、加载错误 |
@@ -134,6 +174,8 @@ Python 侧加载时，`.json` 文件由标准库解析，其他后缀交给 PyYA
 | `finish(response=None)` | 带 `status_code` 和 `json()` 的对象 | 写入状态、HTTP 状态码、响应中的模型名和 token 数；错误响应也必须调用。未传 `response` 时按成功处理，token 记为 `null` |
 | `__exit__` | — | 未调用 `finish` 时，根据异常记为 `timeout`、`cancelled` 或 `transport_error`，补上 `latency_ms` 后追加记录，并把异常继续向上抛出 |
 
+`finish(response)` 同时识别 Chat Completions 和 OpenRouter Decisions 的 usage：前者的 `prompt_tokens`、`completion_tokens`、`prompt_tokens_details.cached_tokens`，或后者的 `input_tokens`、`output_tokens`、`input_tokens_details.cached_tokens`，任一项缺失时记录为 `null`。Decisions 响应中的 `usage.cost` 不写入记录；成本仍按 token 合计和目录或运维价目表计算。`provider_model` 取响应顶层的 `model`，所以可以看到 OpenRouter 解析出的上游版本。
+
 `metrics.write(record)` 是模块级函数，不属于 `Call`。它把一条记录追加到 `<consumer>-<pid>.jsonl`，用一次 `os.write` 完成写入；写入失败只记录一次警告（进程内），不影响模型调用。
 
 | 状态 | 出现条件 |
@@ -182,4 +224,4 @@ Python 侧加载时，`.json` 文件由标准库解析，其他后缀交给 PyYA
 
 ## Rust 实现
 
-Rust 侧的实现在 `system/llm-catalog` 和 `system/llm-metrics`，解析规则与 Python 相同，两边共用 `pylib/robonix-api/robonix_api/llm/contract/` 下的 JSON 用例。Rust 的 `Call` 提供 `start`、`retry`、`observe` 和 `finish`，状态用 `Status` 枚举（`Ok`、`HttpError`、`Timeout`、`Cancelled`、`TransportError`）。字段与 Python 记录相同；有记录目录时，`Drop` 前没有 `finish` 的记录一律记为 `Cancelled`，Python 则按异常区分后三种状态。
+Rust 侧的实现在 `system/llm-catalog` 和 `system/llm-metrics`，解析规则与 Python 相同（包括按 `Requirements.protocol` 过滤，默认 `openai-chat`），两边共用 `pylib/robonix-api/robonix_api/llm/contract/` 下的 JSON 用例。Rust 的 `Call` 提供 `start`、`retry`、`observe` 和 `finish`，状态用 `Status` 枚举（`Ok`、`HttpError`、`Timeout`、`Cancelled`、`TransportError`）。字段与 Python 记录相同；有记录目录时，`Drop` 前没有 `finish` 的记录一律记为 `Cancelled`，Python 则按异常区分后三种状态。
